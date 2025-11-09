@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; margin: 0; background: #020617; color: #e2e8f0; }
+    #graph-container { position: relative; width: 100%; height: 520px; padding: 1rem 1.5rem; box-sizing: border-box; }
+    svg { width: 100%; height: 100%; }
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(2,6,23,0.95);
+      color: #f8fafc;
+      padding: 0.75rem 0.9rem;
+      border-radius: 10px;
+      border: 1px solid rgba(148,163,184,0.3);
+      font-size: 13px;
+      line-height: 1.4;
+      max-width: 260px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    .legend {
+      position: absolute;
+      top: 1rem;
+      right: 1.5rem;
+      background: rgba(2,6,23,0.85);
+      padding: 0.75rem 1rem;
+      border-radius: 10px;
+      border: 1px solid rgba(148,163,184,0.2);
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+    .legend-item { display: flex; align-items: center; gap: 0.4rem; }
+    .legend-swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1px solid rgba(15,23,42,0.6);
+    }
+    .link {
+      stroke: rgba(148,163,184,0.35);
+      stroke-width: 1.5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="graph-container">
+    <div class="legend" id="legend"></div>
+    <svg></svg>
+  </div>
+  <script id="knowledge-data" type="application/json">{{GRAPH_DATA}}</script>
+  <script>
+    function parseData() {
+      const dataEl = document.getElementById('knowledge-data');
+      if (!dataEl || !dataEl.textContent.trim()) {
+        return { nodes: [], links: [] };
+      }
+      try {
+        return JSON.parse(dataEl.textContent.trim());
+      } catch (err) {
+        console.error("Failed to parse knowledge graph data", err);
+        return { nodes: [], links: [] };
+      }
+    }
+
+    function renderGraph() {
+      const data = parseData();
+      const nodes = data.nodes?.map(node => ({ ...node })) ?? [];
+      const links = data.links?.map(link => ({ ...link })) ?? [];
+      const container = document.getElementById('graph-container');
+      const svg = d3.select('svg');
+      svg.selectAll('*').remove();
+      const width = svg.node().getBoundingClientRect().width || container.clientWidth || 600;
+      const height = svg.node().getBoundingClientRect().height || container.clientHeight || 520;
+
+      const simulation = d3.forceSimulation(nodes)
+        .force('link', d3.forceLink(links).id(d => d.id).distance(d => 160 - (d.weight || 1) * 10).strength(d => 0.1 + (d.strength || 0.05)))
+        .force('charge', d3.forceManyBody().strength(-160))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide().radius(d => (d.size || 12) + 6));
+
+      const tooltip = d3.select('#graph-container')
+        .append('div')
+        .attr('class', 'tooltip')
+        .style('opacity', 0);
+
+      const link = svg.append('g')
+        .attr('stroke-linecap', 'round')
+        .selectAll('line')
+        .data(links)
+        .enter()
+        .append('line')
+        .attr('class', 'link')
+        .attr('stroke-width', d => 1 + Math.min(d.weight || 1, 3));
+
+      const node = svg.append('g')
+        .selectAll('circle')
+        .data(nodes)
+        .enter()
+        .append('circle')
+        .attr('r', d => d.size || 12)
+        .attr('fill', d => d.color || '#a855f7')
+        .attr('stroke', '#0f172a')
+        .attr('stroke-width', 1.5)
+        .call(d3.drag()
+          .on('start', dragstarted)
+          .on('drag', dragged)
+          .on('end', dragended))
+        .on('mouseover', (event, d) => {
+          tooltip.transition().duration(120).style('opacity', 0.95);
+          tooltip.html(`
+            <strong>${d.title}</strong><br/>
+            <span style="color:#94a3b8;">${d.source_label} · ${d.modality}${d.year ? " · " + d.year : ""}</span><br/>
+            ${d.snippet || "No summary available."}<br/>
+            ${d.url ? `<a href="${d.url}" target="_blank" style="color:#38bdf8;">Open source ↗</a>` : ""}
+          `)
+          .style('left', (event.offsetX + 18) + 'px')
+          .style('top', (event.offsetY - 10) + 'px');
+        })
+        .on('mouseout', () => tooltip.transition().duration(150).style('opacity', 0));
+
+      simulation.on('tick', () => {
+        link
+          .attr('x1', d => d.source.x)
+          .attr('y1', d => d.source.y)
+          .attr('x2', d => d.target.x)
+          .attr('y2', d => d.target.y);
+        node
+          .attr('cx', d => d.x = Math.max(30, Math.min(width - 30, d.x)))
+          .attr('cy', d => d.y = Math.max(30, Math.min(height - 30, d.y)));
+      });
+
+      function dragstarted(event, d) {
+        if (!event.active) simulation.alphaTarget(0.3).restart();
+        d.fx = d.x;
+        d.fy = d.y;
+      }
+
+      function dragged(event, d) {
+        d.fx = event.x;
+        d.fy = event.y;
+      }
+
+      function dragended(event, d) {
+        if (!event.active) simulation.alphaTarget(0);
+        d.fx = null;
+        d.fy = null;
+      }
+
+      const legend = d3.select('#legend');
+      legend.selectAll('*').remove();
+      const uniqueSources = Array.from(new Set(nodes.map(n => `${n.source_label}|${n.color}`)));
+      uniqueSources.forEach(item => {
+        const [label, color] = item.split('|');
+        const entry = legend.append('div').attr('class', 'legend-item');
+        entry.append('div').attr('class', 'legend-swatch').style('background', color || '#a855f7');
+        entry.append('span').text(label);
+      });
+    }
+
+    function safeRender() {
+      try {
+        if (!window.d3) {
+          console.warn("d3 not loaded yet");
+          setTimeout(safeRender, 100);
+          return;
+        }
+        renderGraph();
+      } catch (err) {
+        console.error("Knowledge map render error", err);
+        const container = document.getElementById('graph-container');
+        if (container) {
+          container.innerHTML = "<div style='color:#f87171;'>Unable to render knowledge map.</div>";
+        }
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', safeRender);
+    } else {
+      safeRender();
+    }
+  </script>
+</body>
+</html>

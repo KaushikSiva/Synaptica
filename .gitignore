@@ -1,0 +1,56 @@
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+.envrc
+.python-version
+
+# Streamlit cache/state
+.streamlit/
+
+# Local environment files / secrets
+.env
+.env.*
+*.env.local
+
+# IDE / tooling
+.vscode/
+.idea/
+*.iml
+.history/
+*.code-workspace
+
+# Logs
+*.log
+logs/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Build / artifacts
+dist/
+build/
+*.egg-info/
+
+# Supabase / DB
+supabase/.branches
+supabase/.temp
+
+# Frontend caches
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Generated assets
+backend/static/vendor/d3.v7.min.js
+.pytest_cache/
